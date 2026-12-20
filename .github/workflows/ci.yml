@@ -1,0 +1,146 @@
+
+name: CI BiblioTrack
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }}, Java ${{ matrix.java }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        java: ["17", "21"]
+
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+
+      - name: Compiler et tester
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            ./mvnw.cmd -B -ntp clean verify
+          else
+            chmod +x ./mvnw
+            ./mvnw -B -ntp clean verify
+          fi
+
+      - name: Resume des tests
+        if: always()
+        shell: bash
+        run: |
+          echo "## Resultats des tests" >> "$GITHUB_STEP_SUMMARY"
+          if [ -d target/surefire-reports ]; then
+            grep -h "Tests run" target/surefire-reports/*.txt >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+      - name: Publier les rapports de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-${{ matrix.os }}-java${{ matrix.java }}
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Generer le JAR et JaCoCo
+        run: |
+          chmod +x ./mvnw
+          ./mvnw -B -ntp clean verify
+
+      - name: Calculer la couverture
+        shell: bash
+        run: |
+          if [ -f target/site/jacoco/jacoco.csv ]; then
+            awk -F, 'NR>1 {m+=$8; c+=$9} END {
+              if (m+c>0) printf "### Couverture des lignes : %.1f%%\n", 100*c/(m+c);
+              else print "### Couverture des lignes : 0%"
+            }' target/site/jacoco/jacoco.csv >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Rapport JaCoCo introuvable" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Publier le JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: target/*.jar
+
+      - name: Publier le rapport JaCoCo
+        uses: actions/upload-artifact@v4
+        with:
+          name: couverture
+          path: target/site/jacoco/
+
+  deploy-recette:
+    needs: package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: recette
+
+    steps:
+      - name: Recuperer le JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: app
+
+      - name: Verifier le JAR de recette
+        run: |
+          test -f bibliotrack-1.0.0-SNAPSHOT.jar
+          echo "Le JAR est pret pour la recette."
+
+  docker:
+    needs: package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Connexion Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Configurer Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Construire et publier l'image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/bibliotrack:${{ github.sha }}
+            ${{ vars.DOCKERHUB_USERNAME }}/bibliotrack:latest
