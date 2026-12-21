@@ -1,0 +1,85 @@
+
+trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
+  MAVEN_OPTS: -Dmaven.repo.local=$(Pipeline.Workspace)/.m2/repository
+
+stages:
+
+  # STAGE 1 : BUILD ET TESTS
+  - stage: Build
+    displayName: Build et tests
+
+    jobs:
+      - job: Maven
+        displayName: Compilation et tests Maven
+
+        steps:
+          - task: Cache@2
+            displayName: Cache du depot Maven
+            inputs:
+              key: 'maven | "$(Agent.OS)" | **/pom.xml'
+              restoreKeys: |
+                maven | "$(Agent.OS)"
+              path: $(MAVEN_CACHE_FOLDER)
+
+          - task: Maven@4
+            displayName: mvn clean verify
+            inputs:
+              mavenPomFile: pom.xml
+              goals: clean verify
+              options: -B -ntp
+              mavenOptions: $(MAVEN_OPTS)
+              javaHomeOption: JDKVersion
+              jdkVersionOption: '1.17'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/TEST-*.xml'
+
+          # Publication du rapport JaCoCo
+          - task: PublishCodeCoverageResults@2
+            displayName: Couverture JaCoCo
+            inputs:
+              summaryFileLocation: '$(System.DefaultWorkingDirectory)/target/site/jacoco/jacoco.xml'
+
+          # Préparation du JAR
+          - task: CopyFiles@2
+            displayName: Copier le JAR
+            inputs:
+              SourceFolder: target
+              Contents: '*.jar'
+              TargetFolder: $(Build.ArtifactStagingDirectory)
+
+          # Publication de l'artefact
+          - task: PublishPipelineArtifact@1
+            displayName: Publier le JAR
+            inputs:
+              targetPath: $(Build.ArtifactStagingDirectory)
+              artifact: app
+
+  # STAGE 2 : RECETTE
+  - stage: DeployRecette
+    displayName: Verification en recette
+    dependsOn: Build
+
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+    jobs:
+      - deployment: Recette
+        displayName: Validation de l'artefact BiblioTrack
+        environment: recette
+
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: |
+                    echo "Verification de l'artefact BiblioTrack"
+                    ls -lah $(Pipeline.Workspace)/app/
+                    test -f $(Pipeline.Workspace)/app/bibliotrack-1.0.0-SNAPSHOT.jar
+                    echo "Le JAR est disponible pour la recette."
+                  displayName: Verifier le JAR de recette
