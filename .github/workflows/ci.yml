@@ -144,3 +144,26 @@ jobs:
           tags: |
             ${{ vars.DOCKERHUB_USERNAME }}/bibliotrack:${{ github.sha }}
             ${{ vars.DOCKERHUB_USERNAME }}/bibliotrack:latest
+  terraform:
+    name: Terraform (fmt & validate)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: true
+
+      - name: Verifier le formatage (fmt)
+        run: terraform fmt -check -recursive
+
+      - name: Initialiser sans backend distant
+        run: terraform init -backend=false -input=false
+
+      - name: Valider la configuration
+        run: terraform validate
