@@ -14,8 +14,8 @@ resource "docker_image" "bibliotrack_api" {
 }
 
 resource "docker_container" "bibliotrack_job" {
-  name  = "bibliotrack-tf-demo"
-  image = docker_image.bibliotrack_api.image_id
+  name     = "bibliotrack-tf-demo"
+  image    = docker_image.bibliotrack_api.image_id
   must_run = false
 
   networks_advanced {
