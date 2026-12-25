@@ -2,28 +2,31 @@ package ma.etude.bibliotrack;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 
 import org.junit.jupiter.api.Test;
 
 class AppTest {
 
     @Test
-    void mainPrintsSuccessfulBorrowMessage() {
-        PrintStream originalOut = System.out;
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
+    void healthEndpointReturnsOk() throws Exception {
+        HttpServer server = App.createServer(new InetSocketAddress("127.0.0.1", 0));
+        try {
+            server.start();
+            URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/sante");
+            HttpRequest request = HttpRequest.newBuilder(uri).GET().build();
+            HttpResponse<String> response = HttpClient.newHttpClient()
+                    .send(request, HttpResponse.BodyHandlers.ofString());
 
-        try (PrintStream capturedOut = new PrintStream(output, true, StandardCharsets.UTF_8)) {
-            System.setOut(capturedOut);
-            App.main(new String[0]);
+            assertEquals(200, response.statusCode());
+            assertEquals("{\"statut\":\"ok\"}", response.body());
         } finally {
-            System.setOut(originalOut);
+            server.stop(0);
         }
-
-        assertEquals(
-                "BiblioTrack dev : 1 emprunt enregistre." + System.lineSeparator(),
-                output.toString(StandardCharsets.UTF_8));
     }
 }
