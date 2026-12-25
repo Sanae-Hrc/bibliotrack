@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BiblioTrack — Catalogue</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: #172033;
+      background: #f4f7fb;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+    }
+
+    header {
+      padding: 1.5rem max(1rem, calc((100% - 960px) / 2));
+      color: #fff;
+      background: #173b70;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.6rem;
+    }
+
+    header p {
+      margin: 0.35rem 0 0;
+      color: #d7e5fa;
+    }
+
+    main {
+      width: min(960px, calc(100% - 2rem));
+      margin: 2rem auto;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    label {
+      display: grid;
+      flex: 1 1 240px;
+      gap: 0.4rem;
+      font-weight: 600;
+    }
+
+    input {
+      min-height: 2.7rem;
+      padding: 0.55rem 0.7rem;
+      border: 1px solid #aab6c8;
+      border-radius: 0.4rem;
+      font: inherit;
+    }
+
+    button {
+      min-height: 2.6rem;
+      padding: 0.5rem 0.8rem;
+      border: 0;
+      border-radius: 0.4rem;
+      color: #fff;
+      background: #245b9e;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #19477f;
+    }
+
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #f2b84b;
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      cursor: wait;
+      opacity: 0.65;
+    }
+
+    .message {
+      margin: 0 0 1rem;
+      padding: 0.8rem 1rem;
+      border-radius: 0.4rem;
+    }
+
+    .message.success {
+      color: #14532d;
+      border: 1px solid #86c99b;
+      background: #e5f6e9;
+    }
+
+    .message.error {
+      color: #842029;
+      border: 1px solid #e5a2a7;
+      background: #fbe9eb;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid #d7deea;
+      border-radius: 0.55rem;
+      background: #fff;
+      box-shadow: 0 3px 12px rgb(25 45 75 / 7%);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th,
+    td {
+      padding: 0.85rem 1rem;
+      border-bottom: 1px solid #e5eaf1;
+      vertical-align: middle;
+    }
+
+    th {
+      color: #34445c;
+      background: #edf2f8;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .return-button {
+      color: #173b70;
+      border: 1px solid #9cb2ce;
+      background: #fff;
+    }
+
+    .return-button:hover {
+      background: #edf2f8;
+    }
+
+    .empty,
+    .loading {
+      color: #5d6b80;
+      text-align: center;
+    }
+
+    @media (max-width: 640px) {
+      th,
+      td {
+        padding: 0.7rem;
+      }
+
+      .actions {
+        min-width: 180px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BiblioTrack</h1>
+    <p>Catalogue et gestion des emprunts</p>
+  </header>
+
+  <main>
+    <section class="controls" aria-label="Paramètres du catalogue">
+      <label for="emprunteur">
+        Emprunteur
+        <input id="emprunteur" name="emprunteur" autocomplete="name" maxlength="150"
+          placeholder="Saisissez votre nom" required>
+      </label>
+      <button id="actualiser" type="button">Actualiser</button>
+    </section>
+
+    <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">ISBN</th>
+            <th scope="col">Titre</th>
+            <th scope="col">Stock</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="catalogue">
+          <tr><td class="loading" colspan="4">Chargement du catalogue…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    const catalogue = document.getElementById("catalogue");
+    const emprunteurInput = document.getElementById("emprunteur");
+    const message = document.getElementById("message");
+
+    function afficherMessage(texte, type) {
+      message.textContent = texte;
+      message.className = `message ${type}`;
+      message.hidden = false;
+    }
+
+    async function lireReponse(reponse) {
+      let contenu;
+      try {
+        contenu = await reponse.json();
+      } catch {
+        contenu = null;
+      }
+
+      if (!reponse.ok) {
+        throw new Error(
+          contenu && typeof contenu.erreur === "string"
+            ? contenu.erreur
+            : `Erreur HTTP ${reponse.status}`
+        );
+      }
+
+      return contenu;
+    }
+
+    function creerCellule(texte) {
+      const cellule = document.createElement("td");
+      cellule.textContent = texte;
+      return cellule;
+    }
+
+    function ajouterLigne(livre) {
+      const ligne = document.createElement("tr");
+      ligne.append(
+        creerCellule(livre.isbn),
+        creerCellule(livre.titre),
+        creerCellule(String(livre.exemplaires))
+      );
+
+      const actions = document.createElement("td");
+      const groupe = document.createElement("div");
+      groupe.className = "actions";
+
+      const emprunter = document.createElement("button");
+      emprunter.type = "button";
+      emprunter.textContent = "Emprunter";
+      emprunter.addEventListener("click", () => traiterAction(livre, "emprunter", emprunter));
+
+      const retourner = document.createElement("button");
+      retourner.type = "button";
+      retourner.className = "return-button";
+      retourner.textContent = "Retourner";
+      retourner.addEventListener("click", () => traiterAction(livre, "retourner", retourner));
+
+      groupe.append(emprunter, retourner);
+      actions.append(groupe);
+      ligne.append(actions);
+      catalogue.append(ligne);
+    }
+
+    async function chargerCatalogue(conserverMessage = false) {
+      if (!conserverMessage) {
+        message.hidden = true;
+      }
+      catalogue.replaceChildren();
+      const ligneChargement = document.createElement("tr");
+      const celluleChargement = document.createElement("td");
+      celluleChargement.className = "loading";
+      celluleChargement.colSpan = 4;
+      celluleChargement.textContent = "Chargement du catalogue…";
+      ligneChargement.append(celluleChargement);
+      catalogue.append(ligneChargement);
+
+      try {
+        const reponse = await fetch("/api/livres");
+        const livres = await lireReponse(reponse);
+        if (!Array.isArray(livres)) {
+          throw new Error("Réponse invalide du serveur.");
+        }
+
+        catalogue.replaceChildren();
+        if (livres.length === 0) {
+          const ligneVide = document.createElement("tr");
+          const celluleVide = document.createElement("td");
+          celluleVide.className = "empty";
+          celluleVide.colSpan = 4;
+          celluleVide.textContent = "Aucun livre dans le catalogue.";
+          ligneVide.append(celluleVide);
+          catalogue.append(ligneVide);
+          return;
+        }
+
+        livres.forEach(ajouterLigne);
+      } catch (erreur) {
+        catalogue.replaceChildren();
+        afficherMessage(erreur.message || "Impossible de charger le catalogue.", "error");
+      }
+    }
+
+    async function traiterAction(livre, action, bouton) {
+      const emprunteur = emprunteurInput.value.trim();
+      if (!emprunteur) {
+        afficherMessage("Veuillez saisir le nom de l’emprunteur.", "error");
+        emprunteurInput.focus();
+        return;
+      }
+
+      const parametres = new URLSearchParams({ isbn: livre.isbn, emprunteur });
+      bouton.disabled = true;
+      message.hidden = true;
+
+      try {
+        const reponse = await fetch(`/api/${action}?${parametres.toString()}`, {
+          method: "POST"
+        });
+        await lireReponse(reponse);
+        afficherMessage(
+          action === "emprunter" ? "Emprunt enregistré." : "Retour enregistré.",
+          "success"
+        );
+        await chargerCatalogue(true);
+      } catch (erreur) {
+        afficherMessage(erreur.message || "Impossible de joindre l’API.", "error");
+      } finally {
+        bouton.disabled = false;
+      }
+    }
+
+    document.getElementById("actualiser").addEventListener("click", () => chargerCatalogue());
+    chargerCatalogue();
+  </script>
+</body>
+</html>
