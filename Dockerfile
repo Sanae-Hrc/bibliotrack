@@ -2,18 +2,17 @@
 # ==========================================
 # ETAPE 1 : BUILD AVEC MAVEN
 # ==========================================
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM maven:3.9.9-eclipse-temurin-17 AS build
 
 WORKDIR /src
 
-COPY pom.xml mvnw ./
-COPY .mvn .mvn
+COPY pom.xml ./
 
-RUN chmod +x mvnw && ./mvnw -B -ntp dependency:go-offline
+RUN mvn -B -ntp dependency:resolve
 
 COPY src ./src
 
-RUN ./mvnw -B -ntp package -DskipTests
+RUN mvn -B -ntp package -DskipTests
 
 # ==========================================
 # ETAPE 2 : IMAGE D'EXECUTION
@@ -26,6 +25,10 @@ LABEL org.opencontainers.image.version="1.0"
 WORKDIR /app
 
 COPY --from=build /src/target/bibliotrack-1.0.0-SNAPSHOT.jar app.jar
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --uid 10001 appuser
 
