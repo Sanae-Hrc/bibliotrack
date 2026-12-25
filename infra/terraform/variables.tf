@@ -1,22 +1,32 @@
-variable "dockerhub_user" {
+variable "environnement" {
   type        = string
-  description = "Identifiant Docker Hub pour l'image BiblioTrack"
+  default     = "dev"
+  description = "Nom de l'environnement (dev, recette, prod)"
+
+  validation {
+    condition     = contains(["dev", "recette", "prod"], var.environnement)
+    error_message = "L'environnement doit etre dev, recette ou prod."
+  }
 }
 
-variable "image_tag" {
-  type        = string
-  default     = "1.0"
-  description = "Tag de l'image BiblioTrack"
+variable "ports_adminer" {
+  type = map(number)
+  default = {
+    dev     = 8080
+    recette = 8081
+    prod    = 8082
+  }
+  description = "Ports Adminer par environnement"
 }
 
-variable "network_name" {
+variable "version_app" {
   type        = string
-  default     = "bibliotrack_tf_net"
-  description = "Nom du reseau Docker gere par Terraform"
+  default     = "1.0.0"
+  description = "Tag de l'image BiblioTrack construite par Terraform"
 }
 
-variable "volume_name" {
+variable "db_password" {
   type        = string
-  default     = "bibliotrack_tf_data"
-  description = "Nom du volume Docker gere par Terraform"
+  sensitive   = true
+  description = "Mot de passe PostgreSQL (fourni via TF_VAR_db_password)"
 }

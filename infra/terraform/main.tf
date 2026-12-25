@@ -1,37 +1,45 @@
-provider "docker" {}
-
-resource "docker_network" "bibliotrack_net" {
-  name = var.network_name
+locals {
+  env     = terraform.workspace == "default" ? var.environnement : terraform.workspace
+  prefixe = "${local.env}-bibliotrack"
 }
 
-resource "docker_volume" "bibliotrack_data" {
-  name = var.volume_name
+resource "docker_network" "reseau" {
+  name = "${local.prefixe}-net"
 }
 
-resource "docker_image" "bibliotrack_api" {
-  name         = "${var.dockerhub_user}/bibliotrack:${var.image_tag}"
+module "base_donnees" {
+  source = "../modules/base_donnees"
+
+  prefixe      = local.prefixe
+  reseau       = docker_network.reseau.name
+  mot_de_passe = var.db_password
+  port_adminer = lookup(var.ports_adminer, local.env, 8080)
+}
+
+resource "docker_image" "bibliotrack" {
+  name         = "bibliotrack-api:${var.version_app}"
   keep_locally = true
+
+  build {
+    context = "${path.module}/../.."
+  }
 }
 
-resource "docker_container" "bibliotrack_job" {
-  name     = "bibliotrack-tf-demo"
-  image    = docker_image.bibliotrack_api.image_id
+resource "docker_container" "bibliotrack" {
+  name     = "${local.prefixe}-app"
+  image    = docker_image.bibliotrack.image_id
   must_run = false
+  attach   = true
+  logs     = true
+
+  env = [
+    "DB_HOST=db",
+    "DB_NAME=bibliotrack",
+  ]
 
   networks_advanced {
-    name = docker_network.bibliotrack_net.name
+    name = docker_network.reseau.name
   }
 
-  volumes {
-    volume_name    = docker_volume.bibliotrack_data.name
-    container_path = "/data"
-  }
-}
-
-output "network_id" {
-  value = docker_network.bibliotrack_net.id
-}
-
-output "volume_mountpoint" {
-  value = docker_volume.bibliotrack_data.mountpoint
+  depends_on = [module.base_donnees]
 }
