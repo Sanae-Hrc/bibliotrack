@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.6"
 
   required_providers {
     docker = {
@@ -7,4 +7,9 @@ terraform {
       version = "~> 3.0"
     }
   }
+}
+
+provider "docker" {
+  # Sous Windows si besoin :
+  # host = "npipe:////./pipe/docker_engine"
 }
