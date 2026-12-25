@@ -5,9 +5,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -47,9 +50,69 @@ public class App {
                                 envoyerJson(exchange, 500, "{\"erreur\":\"Impossible de lister les livres\"}");
                         }
                 });
+                server.createContext("/emprunter", exchange -> traiterEmprunt(exchange, repo, false));
+                server.createContext("/retourner", exchange -> traiterEmprunt(exchange, repo, true));
 
                 server.setExecutor(null);
                 return server;
+        }
+
+        private static void traiterEmprunt(HttpExchange exchange, LivreRepository repo, boolean retour)
+                        throws IOException {
+                if (!"POST".equals(exchange.getRequestMethod())) {
+                        envoyerJson(exchange, 405, "{\"erreur\":\"Methode non autorisee\"}");
+                        return;
+                }
+
+                Map<String, String> parametres;
+                try {
+                        parametres = lireParametres(exchange);
+                } catch (IllegalArgumentException e) {
+                        envoyerJson(exchange, 400, "{\"erreur\":\"Parametres invalides\"}");
+                        return;
+                }
+
+                String isbn = parametres.get("isbn");
+                String emprunteur = parametres.get("emprunteur");
+                if (isbn == null || isbn.isBlank() || emprunteur == null || emprunteur.isBlank()) {
+                        envoyerJson(exchange, 400, "{\"erreur\":\"isbn et emprunteur sont requis\"}");
+                        return;
+                }
+
+                try {
+                        if (retour) {
+                                repo.retourner(isbn, emprunteur);
+                                envoyerJson(exchange, 200, "{\"statut\":\"retour enregistre\"}");
+                        } else {
+                                repo.emprunter(isbn, emprunteur);
+                                envoyerJson(exchange, 200, "{\"statut\":\"emprunt enregistre\"}");
+                        }
+                } catch (PretRefuseException e) {
+                        envoyerJson(exchange, 409, "{\"erreur\":" + chaineJson(e.getMessage()) + "}");
+                } catch (SQLException e) {
+                        LOGGER.log(Level.SEVERE, "Impossible de traiter l'emprunt ou le retour", e);
+                        envoyerJson(exchange, 500, "{\"erreur\":\"Erreur de base de donnees\"}");
+                }
+        }
+
+        private static Map<String, String> lireParametres(HttpExchange exchange) {
+                Map<String, String> parametres = new HashMap<>();
+                String query = exchange.getRequestURI().getRawQuery();
+                if (query == null || query.isEmpty()) {
+                        return parametres;
+                }
+
+                for (String parametre : query.split("&")) {
+                        int separateur = parametre.indexOf('=');
+                        String cle = separateur < 0 ? parametre : parametre.substring(0, separateur);
+                        String valeur = separateur < 0 ? "" : parametre.substring(separateur + 1);
+                        cle = URLDecoder.decode(cle, StandardCharsets.UTF_8);
+                        valeur = URLDecoder.decode(valeur, StandardCharsets.UTF_8);
+                        if (parametres.putIfAbsent(cle, valeur) != null) {
+                                throw new IllegalArgumentException("Parametre duplique");
+                        }
+                }
+                return parametres;
         }
 
         private static String livresEnJson(List<Livre> livres) {
